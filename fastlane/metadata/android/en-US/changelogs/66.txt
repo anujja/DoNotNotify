@@ -1,0 +1,4 @@
+• Fixed: The "DoNotNotify isn't running" alert no longer appears every day on phones where the app is working normally.
+• Fixed: Built-in LinkedIn, Tinder and Reddit rules no longer block messages, replies and mentions from real people.
+• New: Built-in rules for Ozon review requests and game prizes, and for LinkedIn's "Missed Notifications" digest.
+• Improved: Sharing a rule with the community now opens a short form with your rule already filled in.
