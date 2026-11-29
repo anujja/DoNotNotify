@@ -6,9 +6,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.os.Handler
-import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
@@ -33,15 +32,26 @@ class NotificationBlockerService : NotificationListenerService() {
     companion object {
         const val ACTION_HISTORY_UPDATED = "com.donotnotify.donotnotify.HISTORY_UPDATED"
         private const val DEBOUNCE_PERIOD_MS = 5000L
-        private val HEARTBEAT_INTERVAL_MS = TimeUnit.HOURS.toMillis(1)
+        private val ALIVE_RECORD_INTERVAL_MS = TimeUnit.MINUTES.toMillis(15)
+
+        /**
+         * True while the system has this listener bound and connected. The health check runs in
+         * this same process, so it reads this directly instead of inferring liveness from a timer.
+         */
+        @Volatile
+        var isConnected: Boolean = false
+            private set
     }
 
-    private val heartbeatHandler = Handler(Looper.getMainLooper())
-    private val heartbeatRunnable: Runnable = object : Runnable {
-        override fun run() {
-            SetupState.recordListenerConnected(this@NotificationBlockerService)
-            heartbeatHandler.postDelayed(this, HEARTBEAT_INTERVAL_MS)
-        }
+    /** `elapsedRealtime` of the last persisted sign of life; keeps the write off the hot path. */
+    private var lastAliveRecordedAt = 0L
+
+    /** Handling a notification proves the listener is alive; persist that at most every 15 min. */
+    private fun recordAliveThrottled() {
+        val now = SystemClock.elapsedRealtime()
+        if (lastAliveRecordedAt != 0L && now - lastAliveRecordedAt < ALIVE_RECORD_INTERVAL_MS) return
+        lastAliveRecordedAt = now
+        SetupState.recordListenerAlive(this)
     }
 
     private val recentlyBlocked = mutableMapOf<String, Long>()
@@ -94,6 +104,7 @@ class NotificationBlockerService : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         super.onNotificationPosted(sbn)
+        recordAliveThrottled()
         if (sbn == null) return
 
         val packageName = sbn.packageName
@@ -290,10 +301,10 @@ class NotificationBlockerService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
-        SetupState.recordListenerConnected(this)
+        isConnected = true
+        lastAliveRecordedAt = SystemClock.elapsedRealtime()
+        SetupState.recordListenerAlive(this)
         PrebuiltRuleReconciler.reconcileIfLocaleChanged(this)
-        heartbeatHandler.removeCallbacks(heartbeatRunnable)
-        heartbeatHandler.postDelayed(heartbeatRunnable, HEARTBEAT_INTERVAL_MS)
         Log.i(TAG, "Listener connected")
         // Restart-safety: cancel any of our own stacks that survived a process
         // restart and clear the in-memory registry (no orphans / no id reuse).
@@ -318,7 +329,7 @@ class NotificationBlockerService : NotificationListenerService() {
     }
 
     override fun onListenerDisconnected() {
-        heartbeatHandler.removeCallbacks(heartbeatRunnable)
+        isConnected = false
         super.onListenerDisconnected()
         Log.w(TAG, "Listener disconnected — requesting rebind")
         try {
@@ -329,7 +340,7 @@ class NotificationBlockerService : NotificationListenerService() {
     }
 
     override fun onDestroy() {
-        heartbeatHandler.removeCallbacks(heartbeatRunnable)
+        isConnected = false
         super.onDestroy()
         historyExecutor.shutdown()
         try {

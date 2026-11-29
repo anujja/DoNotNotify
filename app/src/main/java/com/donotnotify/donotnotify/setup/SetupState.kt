@@ -58,10 +58,15 @@ object SetupState {
         return lastSeenSetupVersion(context) < CURRENT_SETUP_VERSION
     }
 
-    fun lastListenerConnectedMs(context: Context): Long =
+    /** Wall-clock time of the listener's last sign of life (0 = never connected). */
+    fun lastListenerAliveMs(context: Context): Long =
         prefs(context).getLong(KEY_LAST_LISTENER_CONNECTED_MS, 0L)
 
-    fun recordListenerConnected(context: Context) {
+    /**
+     * Records that the listener is alive right now: it connected, handled a notification, or the
+     * health check found it connected. The pref key keeps its old name for existing installs.
+     */
+    fun recordListenerAlive(context: Context) {
         prefs(context).edit()
             .putLong(KEY_LAST_LISTENER_CONNECTED_MS, System.currentTimeMillis())
             .apply()
