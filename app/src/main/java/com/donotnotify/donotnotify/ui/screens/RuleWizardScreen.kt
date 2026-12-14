@@ -128,6 +128,7 @@ import com.donotnotify.donotnotify.ui.components.label
 import com.donotnotify.donotnotify.ui.components.ruleOptionsSummary
 import com.donotnotify.donotnotify.ui.components.suggestedStackRuleName
 import com.donotnotify.donotnotify.ui.components.throttleSummary
+import com.donotnotify.donotnotify.ui.components.delaySummary
 import com.donotnotify.donotnotify.ui.components.withOnlyOptionsFor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -363,6 +364,7 @@ fun RuleWizardScreen(
                         textMatchType = textMatchType,
                         advancedSummary = listOf(
                             if (ruleType == RuleType.THROTTLE) throttleSummary(advancedConfig) else "",
+                            if (ruleType == RuleType.DELAY) delaySummary(advancedConfig) else "",
                             ruleOptionsSummary(ruleType, advancedConfig),
                             ruleName.takeIf { ruleType == RuleType.STACK }.orEmpty()
                         ).filter { it.isNotBlank() }.joinToString(" · "),
@@ -911,6 +913,7 @@ private fun RuleTypeCard(
     val containerColor = when (type) {
         RuleType.DENYLIST -> MaterialTheme.colorScheme.errorContainer
         RuleType.ALLOWLIST -> MaterialTheme.colorScheme.primaryContainer
+        RuleType.DELAY -> MaterialTheme.colorScheme.surfaceContainerHighest
         RuleType.STACK -> MaterialTheme.colorScheme.secondaryContainer
         RuleType.THROTTLE -> MaterialTheme.colorScheme.tertiaryContainer
     }

@@ -2,19 +2,27 @@ package com.donotnotify.donotnotify
 
 import android.app.KeyguardManager
 import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.PowerManager
 import android.os.SystemClock
+import android.os.Handler
+import android.os.Looper
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import com.donotnotify.donotnotify.setup.SetupState
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 class NotificationBlockerService : NotificationListenerService() {
 
@@ -31,6 +39,7 @@ class NotificationBlockerService : NotificationListenerService() {
 
     companion object {
         const val ACTION_HISTORY_UPDATED = "com.donotnotify.donotnotify.HISTORY_UPDATED"
+        private const val DELAY_CHANNEL_ID = "delayed_notifications"
         private const val DEBOUNCE_PERIOD_MS = 5000L
         private val ALIVE_RECORD_INTERVAL_MS = TimeUnit.MINUTES.toMillis(15)
 
@@ -55,6 +64,18 @@ class NotificationBlockerService : NotificationListenerService() {
     }
 
     private val recentlyBlocked = mutableMapOf<String, Long>()
+    private val delayHandler = Handler(Looper.getMainLooper())
+    private data class PendingDelay(
+        val ruleId: String,
+        val sbn: StatusBarNotification,
+        val callback: Runnable
+    )
+    private val pendingDelays = mutableMapOf<String, PendingDelay>()
+    private val delayRuleExemptions = mutableMapOf<String, String>()
+    private val delayedReleaseKeys = mutableSetOf<String>()
+    private val delayStartTimes = mutableMapOf<String, Long>()
+    private val delayedPostIdsBySource = mutableMapOf<String, Int>()
+    private val delayedNotificationIdCounter = AtomicInteger(200_000)
     private val historyExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
         Thread(r, "history-writer").apply { isDaemon = true }
     }
@@ -92,6 +113,7 @@ class NotificationBlockerService : NotificationListenerService() {
         throttleStorage = ThrottleStorage(this)
         powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
         keyguardManager = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+        ensureDelayNotificationChannel()
     }
 
     /**
@@ -109,14 +131,33 @@ class NotificationBlockerService : NotificationListenerService() {
 
         val packageName = sbn.packageName
 
-        // Reentrancy guard (FIRST): our own re-posted stack notifications must never
-        // re-enter rule/history/stack processing or we recurse infinitely.
+        // Reentrancy guard (FIRST): our own stack and delayed-release notifications must never
+        // re-enter rule/history processing.
         if (packageName == BuildConfig.APPLICATION_ID) return
+
+        // A source update replaces the held content without restarting its Delay window.
+        // The originating Delay is skipped during matching; later stages run at the original
+        // deadline, after the recognition window has elapsed.
+        val pendingDelay = pendingDelays[sbn.key]
+        val delayRuleIdsToSkip = buildSet {
+            pendingDelay?.ruleId?.let { add(it) }
+            delayRuleExemptions.remove(sbn.key)?.let { add(it) }
+        }
+        val isDelayedRelease = delayedReleaseKeys.remove(sbn.key)
+        val callbackTime = System.currentTimeMillis()
+        val currentTime = if (isDelayedRelease) {
+            delayStartTimes.remove(sbn.key) ?: callbackTime
+        } else {
+            delayStartTimes.remove(sbn.key)
+            callbackTime
+        }
+        delayedPostIdsBySource.remove(sbn.key)?.let { id ->
+            NotificationManagerCompat.from(this).cancel(id)
+        }
 
         val notification = sbn.notification
         val title = notification.extras.getCharSequence("android.title")?.toString()
         val text = notification.extras.getCharSequence("android.text")?.toString()
-        val currentTime = System.currentTimeMillis()
 
         if (title.isNullOrBlank() && text.isNullOrBlank()) {
             Log.i(TAG, "Ignoring notification with no title and text from ${sbn.packageName}")
@@ -159,16 +200,71 @@ class NotificationBlockerService : NotificationListenerService() {
         // the locale is unchanged).
         PrebuiltRuleReconciler.reconcileIfLocaleChanged(this)
 
-        // Pure precedence resolution (DENYLIST/allowlist-gating wins over STACK;
-        // first enabled match wins; STACK never gates like allowlist).
-        // A paused rule set behaves like an empty one: nothing is blocked, stacked or
+        // Pure precedence resolution: DENY/ALLOWLIST first, then DELAY, then STACK, then THROTTLE.
+        // A paused rule set behaves like an empty one: nothing is blocked, delayed, stacked or
         // throttled, history is still recorded, and each rule keeps its own enabled flag.
         val rules = if (RulesPause.isPaused(this)) emptyList() else ruleStorage.getRules()
         val wasOngoing = (sbn.notification.flags and Notification.FLAG_ONGOING_EVENT) != 0
         val matchContext = MatchContext.now(deviceInUse = isDeviceInUse())
-        val decision = RuleMatcher.planNotificationDecision(
-            rules, packageName, title, text, wasOngoing, matchContext
+        var decision = RuleMatcher.planNotificationDecision(
+            rules, packageName, title, text, wasOngoing, matchContext,
+            excludedDelayRuleIds = delayRuleIdsToSkip
         )
+        if (pendingDelay != null) {
+            if (decision.isBlocked) {
+                // DENY/allowlist gating stays first and can terminate a pending delay immediately.
+                pendingDelays.remove(sbn.key)
+                delayHandler.removeCallbacks(pendingDelay.callback)
+                delayStartTimes.remove(sbn.key)
+            } else {
+                // Source apps such as Eufy may update the same notification key during recognition.
+                // Keep the newest content, but do not let that update surface before the original
+                // Delay deadline. The callback will process it through the remaining rule stages.
+                pendingDelays[sbn.key] = pendingDelay.copy(sbn = sbn)
+                cancelNotification(sbn.key)
+                Log.i(TAG, "Holding updated notification from $packageName until delay expires")
+                return
+            }
+        }
+        if (!decision.isBlocked && decision.matchedDelayRule != null) {
+            val delayRule = decision.matchedDelayRule
+            if (canPostDelayedNotification()) {
+                val callback = Runnable {
+                    val pending = pendingDelays.remove(sbn.key) ?: return@Runnable
+                    delayRuleExemptions[sbn.key] = pending.ruleId
+                    delayedReleaseKeys.add(sbn.key)
+                    onNotificationPosted(pending.sbn)
+                }
+                pendingDelays[sbn.key] = PendingDelay(delayRule.id, sbn, callback)
+                delayStartTimes[sbn.key] = currentTime
+                cancelNotification(sbn.key)
+                delayHandler.postDelayed(
+                    callback,
+                    StackDelayManager.secondsFor(delayRule.advancedConfig) * 1000L
+                )
+                val delayHitRuleIds = decision.matchedRuleIndices.map { rules[it].id }
+                historyExecutor.execute {
+                    try {
+                        ruleStorage.incrementHitCounts(delayHitRuleIds)
+                        sendBroadcast(Intent(ACTION_HISTORY_UPDATED))
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Failed to save delayed rule hit count", e)
+                    }
+                }
+                Log.i(
+                    TAG,
+                    "Delaying notification from " + packageName + " for " +
+                        StackDelayManager.secondsFor(delayRule.advancedConfig) + " seconds"
+                )
+                return
+            }
+
+            // Fail open if DoNotNotify cannot repost the notification after holding it.
+            decision = RuleMatcher.planNotificationDecision(
+                rules, packageName, title, text, wasOngoing, matchContext,
+                excludedDelayRuleIds = delayRuleIdsToSkip + delayRule.id
+            )
+        }
         val isBlocked = decision.isBlocked
         val matchedRule: BlockerRule? = decision.matchedDenylistRule
         val matchedRuleIndices = decision.matchedRuleIndices
@@ -177,9 +273,8 @@ class NotificationBlockerService : NotificationListenerService() {
             Log.i(TAG, "Blocking notification from $packageName because it did not match any allowlist rule.")
         }
 
-        // THROTTLE: the decision only lists matched throttle rules for notifications that weren't
-        // blocked and aren't ongoing. A suppression blocks like a rule (and so isn't stacked);
-        // a pass restarts every matched rule's window.
+        // THROTTLE is the final action stage. The matcher omits it when a higher-priority STACK
+        // rule applies; a pass records each matched rule's window.
         val throttleBlocked = if (decision.throttleRules.isNotEmpty()) {
             val windows = ThrottleManager.windowsFor(decision.throttleRules)
             val outcome = ThrottleManager.evaluate(windows, throttleStorage::lastPassAt, currentTime)
@@ -229,9 +324,12 @@ class NotificationBlockerService : NotificationListenerService() {
                 cancelNotification(sbn.key)
             } else {
                 Log.w(TAG, "Stack post failed/blocked; leaving source intact: $packageName")
+                if (isDelayedRelease) postDelayedNotification(sbn, title, text, appLabel)
             }
             // Stacked notifications are NOT "blocked": they fall through to the
             // normal-history branch below (blocked count is not incremented).
+        } else if (isDelayedRelease) {
+            postDelayedNotification(sbn, title, text, appLabel)
         }
 
         // Carry the matched rule *ids*, not a whole-list snapshot: storage re-reads current
@@ -293,6 +391,78 @@ class NotificationBlockerService : NotificationListenerService() {
         recentlyBlocked.entries.removeIf { (_, timestamp) -> currentTime - timestamp > DEBOUNCE_PERIOD_MS }
     }
 
+    private fun ensureDelayNotificationChannel() {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O) return
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        if (manager.getNotificationChannel(DELAY_CHANNEL_ID) == null) {
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    DELAY_CHANNEL_ID,
+                    getString(R.string.delay_channel_name),
+                    NotificationManager.IMPORTANCE_DEFAULT
+                ).apply {
+                    description = getString(R.string.delay_channel_description)
+                }
+            )
+        }
+    }
+
+    private fun canPostDelayedNotification(): Boolean {
+        val manager = NotificationManagerCompat.from(this)
+        if (!manager.areNotificationsEnabled()) return false
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            val channel = getSystemService(NotificationManager::class.java)
+                ?.getNotificationChannel(DELAY_CHANNEL_ID) ?: return false
+            return channel.importance != NotificationManager.IMPORTANCE_NONE
+        }
+        return true
+    }
+
+    /** Reposts a released delayed notification under our package, preserving its tap action. */
+    private fun postDelayedNotification(
+        sbn: StatusBarNotification,
+        title: String?,
+        text: String?,
+        appLabel: String
+    ) {
+        if (!canPostDelayedNotification()) {
+            Log.w(TAG, "Cannot release delayed notification because the delay channel is disabled")
+            return
+        }
+        val id = delayedNotificationIdCounter.getAndIncrement()
+        val launchIntent = packageManager.getLaunchIntentForPackage(sbn.packageName)
+            ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            ?.let {
+                PendingIntent.getActivity(
+                    this,
+                    id,
+                    it,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            }
+        val visibility = when (sbn.notification.visibility) {
+            Notification.VISIBILITY_PUBLIC,
+            Notification.VISIBILITY_PRIVATE,
+            Notification.VISIBILITY_SECRET -> sbn.notification.visibility
+            else -> Notification.VISIBILITY_PRIVATE
+        }
+        val builder = NotificationCompat.Builder(this, DELAY_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_stack)
+            .setContentTitle(title?.takeIf { it.isNotBlank() } ?: appLabel)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text.orEmpty()))
+            .setContentIntent(sbn.notification.contentIntent ?: launchIntent)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(false)
+            .setVisibility(visibility)
+        try {
+            NotificationManagerCompat.from(this).notify(id, builder.build())
+            delayedPostIdsBySource[sbn.key] = id
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to release delayed notification from " + sbn.packageName, e)
+        }
+    }
+
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
         // A live device-language change: reconcile stale fail-closed prebuilt allowlists promptly.
@@ -318,6 +488,9 @@ class NotificationBlockerService : NotificationListenerService() {
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         super.onNotificationRemoved(sbn)
         if (sbn == null || sbn.packageName != BuildConfig.APPLICATION_ID) return
+        delayedPostIdsBySource.entries.firstOrNull { it.value == sbn.id }?.key?.let {
+            delayedPostIdsBySource.remove(it)
+        }
         // One of our own stack notifications was dismissed — keep the registry in sync.
         try {
             StackedNotificationManager.onOurNotificationRemoved(

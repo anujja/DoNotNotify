@@ -112,8 +112,8 @@ object RuleMatcher {
                         matchesDenylist = true
                     }
                 }
-                RuleType.STACK, RuleType.THROTTLE -> {
-                    // Not blocking types: they never block outright and never gate like allowlist.
+                RuleType.DELAY, RuleType.STACK, RuleType.THROTTLE -> {
+                    // Action types: they never block outright or gate like allowlist.
                 }
             }
         }
@@ -128,19 +128,16 @@ object RuleMatcher {
      * [NotificationBlockerService]'s decision, extracted so the full precedence matrix
      * is unit-testable on plain JVM (no Robolectric needed).
      *
-     * Precedence: `isBlocked` is unchanged
-     * (`(hasAllowlistRules && !matchesAllowlist) || matchesDenylist`).
-     * `shouldStack = !isBlocked && matchesStack && !wasOngoing`.
-     * STACK and THROTTLE rules never set `hasAllowlistRules`. Every matching THROTTLE rule (not
-     * just the first) is returned in `throttleRules` for [ThrottleManager], unless the
-     * notification is already blocked or is ongoing. A rule whose conditions (time window, phone
-     * usage) don't hold is skipped entirely, so an inactive ALLOWLIST rule doesn't gate the
-     * app's other notifications. First enabled match wins for both
-     * DENYLIST and STACK (mirrors the existing short-circuit), with the app's own rules judged
-     * before all-apps rules ([candidatesFor]), so e.g. an app's STACK rule keeps its stack even
-     * when an all-apps STACK rule matches too. Only matched rules'
-     * indices are returned (for hitCount increments). [matchContext] is snapshotted once
-     * so every rule is judged against the same time/device state.
+     * Precedence is DENYLIST/allowlist gating, then the first matching DELAY rule, then STACK,
+     * then THROTTLE. DELAY is returned on its own so the service can hold the source notification
+     * before it considers stack or rate limiting. A notification that stacks is not rate limited:
+     * THROTTLE is the final action stage. A rule whose conditions don't hold is skipped entirely,
+     * so an inactive ALLOWLIST rule doesn't gate the app's other notifications. First enabled
+     * match wins for DENYLIST, DELAY, and STACK, with the app's own rules judged before all-apps
+     * rules ([candidatesFor]). Every matching THROTTLE rule is returned only when the notification
+     * did not match a higher-priority DELAY or STACK action. Only applied rules' indices are
+     * returned (for hitCount increments). [matchContext] is snapshotted once so every rule is
+     * judged against the same time/device state.
      */
     fun planNotificationDecision(
         rules: List<BlockerRule>,
@@ -148,52 +145,77 @@ object RuleMatcher {
         title: String?,
         text: String?,
         wasOngoing: Boolean,
-        matchContext: MatchContext = MatchContext.now()
+        matchContext: MatchContext = MatchContext.now(),
+        excludedDelayRuleIds: Set<String> = emptySet()
     ): NotificationDecision {
+        val candidates = candidatesFor(rules, packageName)
         var hasAllowlistRules = false
         var matchesAllowlist = false
         var matchesDenylist = false
         var matchedDenylistRule: BlockerRule? = null
         var matchesStack = false
         var matchedStackRule: BlockerRule? = null
+        var matchedStackIndex: Int? = null
+        var matchedDelayRule: BlockerRule? = null
+        var matchedDelayIndex: Int? = null
         val matchedThrottleRules = mutableListOf<BlockerRule>()
-        val matchedRuleIndices = mutableListOf<Int>()
+        val matchedBlockingRuleIndices = mutableListOf<Int>()
+        val matchedThrottleIndices = mutableListOf<Int>()
 
-        for ((index, rule) in candidatesFor(rules, packageName)) {
+        for ((index, rule) in candidates) {
             if (!RuleConditions.isActive(rule.advancedConfig, matchContext)) continue
             when (rule.ruleType) {
                 RuleType.ALLOWLIST -> {
                     hasAllowlistRules = true
                     if (!matchesAllowlist && matches(rule, packageName, title, text, matchContext)) {
                         matchesAllowlist = true
-                        matchedRuleIndices.add(index)
+                        matchedBlockingRuleIndices.add(index)
                     }
                 }
                 RuleType.DENYLIST -> {
                     if (!matchesDenylist && matches(rule, packageName, title, text, matchContext)) {
                         matchesDenylist = true
                         matchedDenylistRule = rule
-                        matchedRuleIndices.add(index)
+                        matchedBlockingRuleIndices.add(index)
+                    }
+                }
+                RuleType.DELAY -> {
+                    if (!wasOngoing && matchedDelayRule == null &&
+                        rule.id !in excludedDelayRuleIds &&
+                        matches(rule, packageName, title, text, matchContext)
+                    ) {
+                        matchedDelayRule = rule
+                        matchedDelayIndex = index
                     }
                 }
                 RuleType.STACK -> {
                     if (!matchesStack && matches(rule, packageName, title, text, matchContext)) {
                         matchesStack = true
                         matchedStackRule = rule
-                        matchedRuleIndices.add(index)
+                        matchedStackIndex = index
                     }
                 }
                 RuleType.THROTTLE -> {
                     if (matches(rule, packageName, title, text, matchContext)) {
                         matchedThrottleRules.add(rule)
-                        matchedRuleIndices.add(index)
+                        matchedThrottleIndices.add(index)
                     }
                 }
             }
         }
 
         val isBlocked = (hasAllowlistRules && !matchesAllowlist) || matchesDenylist
-        val shouldStack = !isBlocked && matchesStack && !wasOngoing
+        val delayApplies = !isBlocked && matchedDelayRule != null && !wasOngoing
+        val stackApplies = !isBlocked && !delayApplies && matchesStack && !wasOngoing
+        val throttleApplies = !isBlocked && !delayApplies && !stackApplies && !wasOngoing
+        val appliedRuleIndices = when {
+            isBlocked -> matchedBlockingRuleIndices
+            delayApplies -> listOfNotNull(matchedDelayIndex)
+            stackApplies -> matchedBlockingRuleIndices + listOfNotNull(matchedStackIndex)
+            throttleApplies -> matchedBlockingRuleIndices + matchedThrottleIndices
+            else -> matchedBlockingRuleIndices
+        }
+        val shouldStack = stackApplies
         return NotificationDecision(
             isBlocked = isBlocked,
             matchedDenylistRule = if (matchesDenylist) matchedDenylistRule else null,
@@ -201,8 +223,9 @@ object RuleMatcher {
             // Only meaningful when the notification will actually be stacked.
             matchedStackRule = if (shouldStack) matchedStackRule else null,
             // A blocked notification is gone anyway, and an ongoing one can't reliably be cancelled.
-            throttleRules = if (!isBlocked && !wasOngoing) matchedThrottleRules else emptyList(),
-            matchedRuleIndices = matchedRuleIndices
+            throttleRules = if (throttleApplies) matchedThrottleRules else emptyList(),
+            matchedRuleIndices = appliedRuleIndices,
+            matchedDelayRule = if (delayApplies) matchedDelayRule else null
         )
     }
 }
@@ -213,8 +236,9 @@ object RuleMatcher {
  * @param matchedDenylistRule the first matched DENYLIST rule, or null.
  * @param matchedStackRule the first matched STACK rule (only meaningful when
  *   [shouldStack] is true), or null.
- * @param throttleRules every matched THROTTLE rule; empty when the notification is blocked
- *   or ongoing. A suppression by [ThrottleManager] takes precedence over stacking.
+ * @param matchedDelayRule the first matched DELAY rule, returned before STACK/THROTTLE.
+ * @param throttleRules every applicable THROTTLE rule; empty when a higher-priority action
+ *   applies, the notification is blocked, or it is ongoing. STACK takes precedence over THROTTLE.
  * @param matchedRuleIndices indices (into the input list) of every rule that matched
  *   and should have its hitCount incremented.
  */
@@ -224,5 +248,6 @@ data class NotificationDecision(
     val shouldStack: Boolean,
     val matchedStackRule: BlockerRule?,
     val throttleRules: List<BlockerRule> = emptyList(),
-    val matchedRuleIndices: List<Int>
+    val matchedRuleIndices: List<Int>,
+    val matchedDelayRule: BlockerRule? = null
 )

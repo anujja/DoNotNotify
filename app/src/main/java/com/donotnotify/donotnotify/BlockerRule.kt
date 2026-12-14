@@ -18,6 +18,9 @@ enum class RuleType {
     @SerializedName(value = "ALLOWLIST", alternate = ["WHITELIST"])
     ALLOWLIST,
 
+    /** Hold a matching notification briefly, then release it for the remaining rule stages. */
+    DELAY,
+
     @SerializedName(value = "STACK", alternate = ["GROUP", "STACKED"])
     STACK,
 
@@ -53,6 +56,8 @@ data class AdvancedRuleConfig(
     val deviceUsage: DeviceUsage? = null,
     /** THROTTLE rules: how long matches are blocked after one passes; null means the default. */
     val throttleSeconds: Int? = null,
+    /** DELAY rules: how long a matching notification is held before it is released. */
+    val stackDelaySeconds: Int? = null,
     /**
      * Only apply the rule on these days; null or empty means every day. With a time window that
      * spans midnight, a day covers the window that starts on it (`RuleConditions.isOnScheduledDay`).

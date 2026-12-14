@@ -22,6 +22,9 @@ class NotificationDecisionTest {
     private fun throttle(t: String?) =
         BlockerRule(packageName = "p", titleFilter = t, ruleType = RuleType.THROTTLE)
 
+    private fun delay(title: String, text: String) =
+        BlockerRule(packageName = "p", titleFilter = title, textFilter = text, ruleType = RuleType.DELAY)
+
     // ---- conditions vs allowlist gating ----------------------------------------
 
     private val daytime = AdvancedRuleConfig(isTimeLimitEnabled = true, startTimeHour = 9, endTimeHour = 17)
@@ -84,6 +87,47 @@ class NotificationDecisionTest {
         assertFalse(d.isBlocked)
         assertFalse(d.shouldStack)
         assertTrue(d.matchedRuleIndices.isEmpty())
+    }
+
+    @Test
+    fun delayPrecedesStackAndThrottleThenReleasesToLaterStages() {
+        val delayed = delay("Human alert - Doorbell", "Tap to view the event.")
+        val stacked = stack("Human alert - Doorbell").copy(textFilter = "Tap to view the event.")
+        val throttled = throttle("Human alert - Doorbell").copy(textFilter = "Tap to view the event.")
+        val rules = listOf(delayed, stacked, throttled)
+
+        val initial = RuleMatcher.planNotificationDecision(
+            rules, "p", "Human alert - Doorbell", "Tap to view the event.", false
+        )
+        assertSame(delayed, initial.matchedDelayRule)
+        assertFalse(initial.shouldStack)
+        assertTrue(initial.throttleRules.isEmpty())
+        assertEquals(listOf(0), initial.matchedRuleIndices)
+
+        val released = RuleMatcher.planNotificationDecision(
+            rules,
+            "p",
+            "Human alert - Doorbell",
+            "Tap to view the event.",
+            false,
+            excludedDelayRuleIds = setOf(delayed.id)
+        )
+        assertNull(released.matchedDelayRule)
+        assertTrue(released.shouldStack)
+        assertSame(stacked, released.matchedStackRule)
+        assertTrue(released.throttleRules.isEmpty())
+        assertEquals(listOf(1), released.matchedRuleIndices)
+
+        val rateLimitedRelease = RuleMatcher.planNotificationDecision(
+            listOf(delayed, throttled),
+            "p",
+            "Human alert - Doorbell",
+            "Tap to view the event.",
+            false,
+            excludedDelayRuleIds = setOf(delayed.id)
+        )
+        assertEquals(listOf(throttled), rateLimitedRelease.throttleRules)
+        assertEquals(listOf(1), rateLimitedRelease.matchedRuleIndices)
     }
 
     @Test
@@ -166,13 +210,13 @@ class NotificationDecisionTest {
     }
 
     @Test
-    fun `throttle and stack can both apply`() {
+    fun `stack takes precedence over throttle`() {
         val t = throttle("News")
         val s = stack("News")
         val d = RuleMatcher.planNotificationDecision(listOf(t, s), "p", "News", null, false)
         assertTrue(d.shouldStack)
         assertSame(s, d.matchedStackRule)
-        assertEquals(listOf(t), d.throttleRules)
+        assertTrue(d.throttleRules.isEmpty())
     }
 
     @Test

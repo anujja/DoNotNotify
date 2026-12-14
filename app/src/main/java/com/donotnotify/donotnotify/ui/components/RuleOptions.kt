@@ -117,7 +117,12 @@ fun BlockerRule.activeRuleOptions(): List<RuleOption> {
 fun AdvancedRuleConfig.withOnlyOptionsFor(ruleType: RuleType): AdvancedRuleConfig =
     RULE_OPTIONS.filterNot { it.appliesTo(ruleType) }
         .fold(this) { config, option -> option.setOn(config, false) }
-        .let { if (ruleType == RuleType.THROTTLE) it else it.copy(throttleSeconds = null) }
+        .let {
+            it.copy(
+                throttleSeconds = it.throttleSeconds.takeIf { ruleType == RuleType.THROTTLE },
+                stackDelaySeconds = it.stackDelaySeconds.takeIf { ruleType == RuleType.DELAY }
+            )
+        }
 
 object TimeWindowOption : RuleOption {
     override val section = RuleOptionSection.CONDITION

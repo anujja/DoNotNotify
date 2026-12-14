@@ -68,6 +68,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.donotnotify.donotnotify.AdvancedRuleConfig
 import com.donotnotify.donotnotify.R
 import com.donotnotify.donotnotify.RuleType
+import com.donotnotify.donotnotify.StackDelayManager
 import com.donotnotify.donotnotify.ThrottleManager
 
 /** Left/right inset of the dialog's header and buttons. */
@@ -167,9 +168,30 @@ fun AdvancedRuleConfigDialog(
                                 iconColors = MaterialTheme.colorScheme.tertiaryContainer to
                                     MaterialTheme.colorScheme.onTertiaryContainer
                             )
-                            ThrottleDurationEditor(
+                            DurationEditor(
                                 seconds = ThrottleManager.secondsFor(config),
+                                maxSeconds = ThrottleManager.MAX_SECONDS,
+                                durationDescription = stringResource(R.string.throttle_duration),
                                 onSecondsChange = { config = config.copy(throttleSeconds = it) }
+                            )
+                        }
+                    }
+
+                    if (ruleType == RuleType.DELAY) {
+                        SectionHeader(RuleType.DELAY.label())
+                        CardGroup(1) {
+                            OptionRow(
+                                icon = RuleType.DELAY.icon(),
+                                title = delaySummary(config),
+                                description = stringResource(R.string.delay_help),
+                                iconColors = MaterialTheme.colorScheme.surfaceContainerHighest to
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            DurationEditor(
+                                seconds = StackDelayManager.secondsFor(config),
+                                maxSeconds = StackDelayManager.MAX_SECONDS,
+                                durationDescription = stringResource(R.string.delay_duration),
+                                onSecondsChange = { config = config.copy(stackDelaySeconds = it) }
                             )
                         }
                     }
@@ -365,17 +387,22 @@ private fun OptionRow(
     }
 }
 
-/** How long a THROTTLE rule blocks matches after one passes, in seconds or minutes. */
+/** A bounded duration in seconds or minutes. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ThrottleDurationEditor(seconds: Int, onSecondsChange: (Int) -> Unit) {
+private fun DurationEditor(
+    seconds: Int,
+    maxSeconds: Int,
+    durationDescription: String,
+    onSecondsChange: (Int) -> Unit
+) {
     // The field keeps what's typed, even when it isn't a valid length yet; only valid lengths
     // are reported, so the rule keeps the last one meanwhile.
     var inMinutes by remember { mutableStateOf(seconds % 60 == 0) }
     var amount by remember { mutableStateOf((if (inMinutes) seconds / 60 else seconds).toString()) }
 
     fun secondsOf(text: String, minutes: Boolean): Long? =
-        text.toLongOrNull()?.let { it * if (minutes) 60 else 1 }?.takeIf { it in 1..ThrottleManager.MAX_SECONDS }
+        text.toLongOrNull()?.let { it * if (minutes) 60 else 1 }?.takeIf { it in 1..maxSeconds }
 
     fun update(newAmount: String, minutes: Boolean) {
         amount = newAmount
@@ -383,7 +410,6 @@ private fun ThrottleDurationEditor(seconds: Int, onSecondsChange: (Int) -> Unit)
         secondsOf(newAmount, minutes)?.let { onSecondsChange(it.toInt()) }
     }
 
-    val durationDescription = stringResource(R.string.throttle_duration)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)

@@ -176,6 +176,9 @@ object RuleImport {
         val throttleSeconds = raw.advancedConfig?.throttleSeconds
             ?.takeIf { it > 0 }
             ?.coerceAtMost(ThrottleManager.MAX_SECONDS)
+        val stackDelaySeconds = raw.advancedConfig?.stackDelaySeconds
+            ?.takeIf { it > 0 }
+            ?.coerceAtMost(StackDelayManager.MAX_SECONDS)
 
         // Gson turns an unknown day name into a null element; with none left the condition is off.
         val daysOfWeek = raw.advancedConfig?.daysOfWeek
@@ -191,7 +194,11 @@ object RuleImport {
             titleMatchType = titleMatch,
             textMatchType = textMatch,
             ruleType = ruleType,
-            advancedConfig = raw.advancedConfig?.copy(throttleSeconds = throttleSeconds, daysOfWeek = daysOfWeek)
+            advancedConfig = raw.advancedConfig?.copy(
+                throttleSeconds = throttleSeconds,
+                stackDelaySeconds = stackDelaySeconds,
+                daysOfWeek = daysOfWeek
+            )
         )
     }
 

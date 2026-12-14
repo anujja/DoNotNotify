@@ -257,6 +257,7 @@ private fun PrebuiltRuleCard(
     val actionText = when (rule.ruleType) {
         RuleType.DENYLIST -> stringResource(R.string.blocks_notifications_containing)
         RuleType.ALLOWLIST -> stringResource(R.string.allows_only_notifications_containing)
+        RuleType.DELAY -> stringResource(R.string.delays_notifications_containing)
         RuleType.STACK -> stringResource(R.string.stacks_notifications_containing)
         RuleType.THROTTLE -> stringResource(R.string.throttles_notifications_containing)
     }

@@ -100,6 +100,14 @@
     <string name="rule_type_desc_allowlist">Only allow notifications matching this rule. All others from this app are blocked.</string>
     <string name="rule_type_desc_stack">Group matching notifications into one summary. The originals are dismissed.</string>
     <string name="throttle">Throttle</string>
+    <string name="delay">Delay</string>
+    <string name="rule_type_desc_delay">Hold matching notifications for a while, then release them. Set the wait in Advanced Configuration.</string>
+    <string name="delays_notifications_containing">Delays notifications containing:</string>
+    <string name="delay_duration">Delay duration</string>
+    <string name="delay_help">Matching notifications are held and released after this time. An update to the same notification replaces the held version and continues through the other rules.</string>
+    <string name="delay_summary">Release after %s</string>
+    <string name="delay_channel_name">Delayed notifications</string>
+    <string name="delay_channel_description">Notifications released when a Delay rule finishes waiting.</string>
     <string name="rule_type_desc_throttle">Let one matching notification through, then block repeats for a while. Set how long in Advanced Configuration.</string>
     <string name="throttles_notifications_containing">Throttles notifications containing:</string>
     <string name="rule_type_label">Rule type</string>
