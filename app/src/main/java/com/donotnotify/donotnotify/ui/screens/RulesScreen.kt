@@ -75,6 +75,7 @@ import com.donotnotify.donotnotify.ui.components.appLabel
 import com.donotnotify.donotnotify.ui.components.icon
 import com.donotnotify.donotnotify.ui.components.label
 import com.donotnotify.donotnotify.ui.components.throttleSummary
+import com.donotnotify.donotnotify.ui.components.delaySummary
 
 @Composable
 fun RulesScreen(
@@ -359,6 +360,13 @@ private fun RuleCard(
                 if (rule.ruleType == RuleType.THROTTLE) {
                     Text(
                         text = throttleSummary(rule.advancedConfig),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (rule.ruleType == RuleType.DELAY) {
+                    Text(
+                        text = delaySummary(rule.advancedConfig),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

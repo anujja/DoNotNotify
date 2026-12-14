@@ -7,6 +7,7 @@ import com.donotnotify.donotnotify.BlockerRule
 import com.donotnotify.donotnotify.MatchType
 import com.donotnotify.donotnotify.R
 import com.donotnotify.donotnotify.RuleType
+import com.donotnotify.donotnotify.StackDelayManager
 import com.donotnotify.donotnotify.ThrottleManager
 import com.donotnotify.donotnotify.isAllApps
 
@@ -15,6 +16,7 @@ import com.donotnotify.donotnotify.isAllApps
 fun RuleType.label(): String = when (this) {
     RuleType.DENYLIST -> stringResource(R.string.denylist)
     RuleType.ALLOWLIST -> stringResource(R.string.allowlist)
+    RuleType.DELAY -> stringResource(R.string.delay)
     RuleType.STACK -> stringResource(R.string.stack)
     RuleType.THROTTLE -> stringResource(R.string.throttle)
 }
@@ -25,6 +27,7 @@ fun RuleType.description(): String = stringResource(
     when (this) {
         RuleType.DENYLIST -> R.string.rule_type_desc_denylist
         RuleType.ALLOWLIST -> R.string.rule_type_desc_allowlist
+        RuleType.DELAY -> R.string.rule_type_desc_delay
         RuleType.STACK -> R.string.rule_type_desc_stack
         RuleType.THROTTLE -> R.string.rule_type_desc_throttle
     }
@@ -59,3 +62,7 @@ fun formatDuration(seconds: Int): String =
 @Composable
 fun throttleSummary(config: AdvancedRuleConfig?): String =
     stringResource(R.string.throttle_summary, formatDuration(ThrottleManager.secondsFor(config)))
+
+@Composable
+fun delaySummary(config: AdvancedRuleConfig?): String =
+    stringResource(R.string.delay_summary, formatDuration(StackDelayManager.secondsFor(config)))

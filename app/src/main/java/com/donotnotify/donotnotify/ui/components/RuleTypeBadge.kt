@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.AccessAlarms
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material3.Icon
@@ -29,6 +30,7 @@ import com.donotnotify.donotnotify.RuleType
 fun RuleType.icon(): ImageVector = when (this) {
     RuleType.DENYLIST -> Icons.Filled.Block
     RuleType.ALLOWLIST -> Icons.Filled.CheckCircle
+    RuleType.DELAY -> Icons.Filled.AccessAlarms
     RuleType.STACK -> Icons.Filled.Layers
     RuleType.THROTTLE -> Icons.Filled.HourglassTop
 }
@@ -38,6 +40,7 @@ fun RuleType.icon(): ImageVector = when (this) {
 fun RuleType.accentColor(): Color = when (this) {
     RuleType.DENYLIST -> MaterialTheme.colorScheme.error
     RuleType.ALLOWLIST -> MaterialTheme.colorScheme.primary
+    RuleType.DELAY -> MaterialTheme.colorScheme.outline
     RuleType.STACK -> MaterialTheme.colorScheme.secondary
     RuleType.THROTTLE -> MaterialTheme.colorScheme.tertiary
 }
@@ -74,12 +77,14 @@ fun KeywordChip(keyword: String, ruleType: RuleType) {
     val backgroundColor = when (ruleType) {
         RuleType.DENYLIST -> MaterialTheme.colorScheme.errorContainer
         RuleType.ALLOWLIST -> MaterialTheme.colorScheme.primaryContainer
+        RuleType.DELAY -> MaterialTheme.colorScheme.surfaceContainerHighest
         RuleType.STACK -> MaterialTheme.colorScheme.secondaryContainer
         RuleType.THROTTLE -> MaterialTheme.colorScheme.tertiaryContainer
     }
     val textColor = when (ruleType) {
         RuleType.DENYLIST -> MaterialTheme.colorScheme.onErrorContainer
         RuleType.ALLOWLIST -> MaterialTheme.colorScheme.onPrimaryContainer
+        RuleType.DELAY -> MaterialTheme.colorScheme.onSurfaceVariant
         RuleType.STACK -> MaterialTheme.colorScheme.onSecondaryContainer
         RuleType.THROTTLE -> MaterialTheme.colorScheme.onTertiaryContainer
     }
