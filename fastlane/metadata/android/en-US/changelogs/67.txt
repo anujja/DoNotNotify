@@ -1,0 +1,2 @@
+• New: Notification details now show which channel a notification came from. Tap the channel to open its Android settings and switch it off there.
+• Improved: The notification details popup has a cleaner layout that reads like the notification itself.
