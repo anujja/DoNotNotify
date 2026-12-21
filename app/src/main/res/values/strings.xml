@@ -242,11 +242,10 @@
     <string name="delete_item_confirm">Are you sure you want to delete this item?\n\n%s</string>
 
     <!-- Notification details dialogs -->
-    <string name="notification_details">Notification Details</string>
-    <string name="label_app">App:</string>
     <string name="label_title">Title:</string>
     <string name="label_text">Text:</string>
-    <string name="label_time">Time:</string>
+    <string name="channel">Channel</string>
+    <string name="open_channel_settings">Open channel settings</string>
     <string name="create_rule">Create Rule</string>
     <string name="view_rule">View Rule</string>
 

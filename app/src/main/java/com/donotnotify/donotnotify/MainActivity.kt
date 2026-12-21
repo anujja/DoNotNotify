@@ -359,6 +359,7 @@ class MainActivity : ComponentActivity() {
 
             NotificationDetailsDialog(
                 notification = notification,
+                appInfoStorage = appInfoStorage,
                 onDismiss = { notificationToShowDetailsDialog = null },
                 onViewRule = actualBlockingRule?.let { rule ->
                     {
@@ -378,6 +379,7 @@ class MainActivity : ComponentActivity() {
             HistoryNotificationDetailsDialog(
                 notification = notification,
                 isActionAvailable = isActionAvailable,
+                appInfoStorage = appInfoStorage,
                 onDismiss = { notificationToShowHistoryDetailsDialog = null },
                 onTriggerAction = {
                     val intent = if (notification.id != null) NotificationActionRepository.getAction(notification.id) else null

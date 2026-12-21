@@ -43,7 +43,7 @@ DoNotNotify is an Android app that filters and blocks unwanted notifications usi
 - `ui/components/NotificationList.kt` — the list shared by the History and Blocked tabs: search field, grouping by app under collapsible headers, and the notification card (title, text, relative time; no field labels). `ConfirmationDialog.kt` is the one confirm/cancel dialog (text buttons) every destructive action uses
 - `StackedNotificationManager.kt` — STACK registry + transactional re-post engine. Pure `planAbsorb()` → `AbsorbPlan`, the `StackPoster` side-effect seam, hex SHA-256 `groupKeyFor()`, eviction caps, privacy redaction, restart reconciliation
 - `BlockerRule.kt` — Data models: `BlockerRule`, `AdvancedRuleConfig`, `MatchType`, `RuleType` (`DENYLIST`/`ALLOWLIST`/`STACK`/`THROTTLE`)
-- `SimpleNotification.kt` — Notification data model with Parcelable support
+- `SimpleNotification.kt` — Notification data model with Parcelable support. Carries the source channel's id and name (Android 8+, name read from the listener's ranking; null on older history entries), shown by `NotificationChannelItem` in both details dialogs, where tapping it opens that channel's system settings. The dialogs share `NotificationDetailsContent` (app + time, title, text, channel; laid out like the notification itself, no field labels)
 - `MainActivity.kt` — Compose entry point with tabbed UI (History, Rules, Blocked)
 
 ### Storage Layer

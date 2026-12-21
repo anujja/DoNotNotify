@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
 import android.service.notification.NotificationListenerService
@@ -101,6 +102,29 @@ class NotificationBlockerService : NotificationListenerService() {
      */
     private fun isDeviceInUse(): Boolean =
         powerManager.isInteractive && !keyguardManager.isKeyguardLocked
+
+    private fun channelIdOf(sbn: StatusBarNotification): String? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) sbn.notification.channelId else null
+
+    /**
+     * The channel's user-visible name, read from the listener's ranking: the only place a plain
+     * listener can see another app's channels (`getNotificationChannels()` needs a companion
+     * device). Null when the ranking doesn't know the notification.
+     */
+    private fun channelNameOf(sbn: StatusBarNotification): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return null
+        return try {
+            val ranking = Ranking()
+            if (currentRanking?.getRanking(sbn.key, ranking) == true) {
+                ranking.channel?.name?.toString()
+            } else {
+                null
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Channel name unavailable for ${sbn.packageName}", e)
+            null
+        }
+    }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         super.onNotificationPosted(sbn)
@@ -256,7 +280,12 @@ class NotificationBlockerService : NotificationListenerService() {
                 }
             }
         } else {
-            val simpleNotification = SimpleNotification(appLabel, packageName, title, text, currentTime, wasOngoing = wasOngoing)
+            val simpleNotification = SimpleNotification(
+                appLabel, packageName, title, text, currentTime,
+                wasOngoing = wasOngoing,
+                channelId = channelIdOf(sbn),
+                channelName = channelNameOf(sbn)
+            )
 
             sbn.notification.contentIntent?.let { intent ->
                 simpleNotification.id?.let { id ->

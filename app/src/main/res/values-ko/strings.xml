@@ -239,11 +239,10 @@
     <string name="delete_item_confirm">이 항목을 삭제하시겠습니까?\n\n%s</string>
 
     <!-- Notification details dialogs -->
-    <string name="notification_details">알림 세부정보</string>
-    <string name="label_app">앱:</string>
     <string name="label_title">제목:</string>
     <string name="label_text">내용:</string>
-    <string name="label_time">시간:</string>
+    <string name="channel">채널</string>
+    <string name="open_channel_settings">채널 설정 열기</string>
     <string name="create_rule">규칙 만들기</string>
     <string name="view_rule">규칙 보기</string>
 

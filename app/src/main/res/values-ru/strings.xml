@@ -176,11 +176,10 @@
     <string name="delete_item_confirm">Вы уверены, что хотите удалить этот элемент?\n\n%s</string>
 
     <!-- Notification details dialogs -->
-    <string name="notification_details">Сведения об уведомлении</string>
-    <string name="label_app">Приложение:</string>
     <string name="label_title">Заголовок:</string>
     <string name="label_text">Текст:</string>
-    <string name="label_time">Время:</string>
+    <string name="channel">Канал</string>
+    <string name="open_channel_settings">Открыть настройки канала</string>
     <string name="create_rule">Создать правило</string>
     <string name="view_rule">Просмотр правила</string>
 

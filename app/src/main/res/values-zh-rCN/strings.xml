@@ -239,11 +239,10 @@
     <string name="delete_item_confirm">确定要删除此项目吗？\n\n%s</string>
 
     <!-- Notification details dialogs -->
-    <string name="notification_details">通知详情</string>
-    <string name="label_app">应用：</string>
     <string name="label_title">标题：</string>
     <string name="label_text">内容：</string>
-    <string name="label_time">时间：</string>
+    <string name="channel">渠道</string>
+    <string name="open_channel_settings">打开渠道设置</string>
     <string name="create_rule">创建规则</string>
     <string name="view_rule">查看规则</string>
 

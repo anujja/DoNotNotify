@@ -242,11 +242,10 @@
     <string name="delete_item_confirm">Bu öğeyi silmek istediğinizden emin misiniz?\n\n%s</string>
 
     <!-- Notification details dialogs -->
-    <string name="notification_details">Bildirim Ayrıntıları</string>
-    <string name="label_app">Uygulama:</string>
     <string name="label_title">Başlık:</string>
     <string name="label_text">Metin:</string>
-    <string name="label_time">Saat:</string>
+    <string name="channel">Kanal</string>
+    <string name="open_channel_settings">Kanal ayarlarını aç</string>
     <string name="create_rule">Kural Oluştur</string>
     <string name="view_rule">Kuralı Görüntüle</string>
 

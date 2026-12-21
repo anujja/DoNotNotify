@@ -176,11 +176,10 @@
     <string name="delete_item_confirm">Czy na pewno chcesz usunąć ten element?\n\n%s</string>
 
     <!-- Notification details dialogs -->
-    <string name="notification_details">Szczegóły powiadomienia</string>
-    <string name="label_app">Aplikacja:</string>
     <string name="label_title">Tytuł:</string>
     <string name="label_text">Treść:</string>
-    <string name="label_time">Czas:</string>
+    <string name="channel">Kanał</string>
+    <string name="open_channel_settings">Otwórz ustawienia kanału</string>
     <string name="create_rule">Utwórz regułę</string>
     <string name="view_rule">Zobacz regułę</string>
 

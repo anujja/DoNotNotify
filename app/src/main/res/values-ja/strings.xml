@@ -176,11 +176,10 @@
     <string name="delete_item_confirm">このアイテムを削除してもよろしいですか？\n\n%s</string>
 
     <!-- Notification details dialogs -->
-    <string name="notification_details">通知の詳細</string>
-    <string name="label_app">アプリ:</string>
     <string name="label_title">タイトル:</string>
     <string name="label_text">テキスト:</string>
-    <string name="label_time">時刻:</string>
+    <string name="channel">チャンネル</string>
+    <string name="open_channel_settings">チャンネル設定を開く</string>
     <string name="create_rule">ルールを作成</string>
     <string name="view_rule">ルールを表示</string>
 
